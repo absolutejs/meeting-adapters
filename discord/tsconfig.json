@@ -12,6 +12,6 @@
     "noUncheckedIndexedAccess": true,
     "lib": ["DOM", "ESNext"]
   },
-  "include": ["src/**/*"],
+  "include": ["changelog/**/*", "src/**/*"],
   "exclude": ["node_modules", "dist"]
 }

@@ -1,5 +1,5 @@
 import { defineImplementation, defineManifest } from "@absolutejs/manifest";
-import { Type } from "@sinclair/typebox";
+import { Type } from "typebox";
 import type { DiscordMeetingSourceFactoryOptions } from "./source";
 
 /* Adapter package: everything rides the `meeting/source-factory`

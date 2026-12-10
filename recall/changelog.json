@@ -1,0 +1,31 @@
+{
+	"contract": 1,
+	"name": "@absolutejs/meeting-recall",
+	"releases": [
+		{
+			"changes": [
+				{
+					"kind": "fixed",
+					"summary": "Builds its manifest with typebox 1.x, which @absolutejs/manifest 0.10 requires; with @sinclair/typebox, setting defaults were skipped and tools were refused when called",
+					"symbols": [
+						"manifest"
+					]
+				},
+				{
+					"kind": "breaking",
+					"migration": {
+						"instruction": "Upgrade @absolutejs/meeting to 0.0.1-beta.14 and @absolutejs/voice to 0.0.22-beta.685 (or later 0.x) alongside this release; no call sites change.",
+						"manual": true
+					},
+					"summary": "Requires @absolutejs/meeting 0.0.1-beta.14 and @absolutejs/voice 0.0.22-beta.685 or later, the first releases on typebox 1.x and @absolutejs/manifest 0.10",
+					"symbols": [
+						"createRecallMeetingSourceFactory",
+						"manifest"
+					]
+				}
+			],
+			"date": "2026-12-10",
+			"version": "0.0.1-beta.17"
+		}
+	]
+}
