@@ -71,6 +71,13 @@ client across features.
   - `start()` logs in (if given a `token`), joins the voice channel, and
     subscribes to each speaker.
   - `stop()` leaves the channel + destroys the client it created.
+  - A dropped voice connection gets `reconnectWithinMs` (default 5000) to
+    start reconnecting on its own, as it does when Discord moves the call to
+    another voice server, before the meeting ends as `disconnected`.
+  - Voice connection errors reach the meeting's `error` event (and
+    `@absolutejs/meeting/health`), not only the console.
+  - `speak()` gives up with "playback timed out" if the player hasn't
+    finished 10 seconds after the audio's length.
 - `DISCORD_AUDIO_FORMAT` — the mono 48 kHz `pcm_s16le` format it emits.
 - `stereoToMono(buf)` — the downmix helper (exported for reuse/testing).
 

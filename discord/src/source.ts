@@ -64,6 +64,10 @@ export type DiscordMeetingSourceOptions = {
   channelId: string;
   /** A pre-built, logged-in client to reuse instead of creating one from `token`. */
   client?: Client;
+  /** How long a dropped voice connection may take to start reconnecting on
+   *  its own (a moved channel, a new voice server, a network blip) before the
+   *  meeting ends as "disconnected". Default 5000. */
+  reconnectWithinMs?: number;
   /** Ready-state timeout (ms) when joining the channel. Default 30000. */
   readyTimeoutMs?: number;
   /** Leave (emit `end`) when no human remains in the channel for this long.
@@ -339,12 +343,16 @@ export const createDiscordMeetingSource = (
               : ""),
         );
       });
-      connection.on("error", (error) =>
+      connection.on("error", (error) => {
         console.error(
           "[meeting-discord] connection error: " +
             (error instanceof Error ? error.message : String(error)),
-        ),
-      );
+        );
+        // The meeting (and its health) hears about it, not only the console.
+        emit("error", {
+          error: error instanceof Error ? error : new Error(String(error)),
+        });
+      });
       connection.on("debug", (m) => console.info("[meeting-discord] " + m));
       await entersState(
         connection,
@@ -353,9 +361,28 @@ export const createDiscordMeetingSource = (
       );
 
       connection.receiver.speaking.on("start", onSpeakingStart);
-      connection.on(VoiceConnectionStatus.Disconnected, () =>
-        emitEndOnce("disconnected"),
-      );
+      const joined = connection;
+      joined.on(VoiceConnectionStatus.Disconnected, async () => {
+        // Discord drops the voice connection when it moves the bot or the
+        // call to another voice server; it reconnects on its own if given a
+        // moment. Only a connection that doesn't start again has ended.
+        try {
+          await Promise.race([
+            entersState(
+              joined,
+              VoiceConnectionStatus.Signalling,
+              options.reconnectWithinMs ?? 5000,
+            ),
+            entersState(
+              joined,
+              VoiceConnectionStatus.Connecting,
+              options.reconnectWithinMs ?? 5000,
+            ),
+          ]);
+        } catch {
+          if (connection === joined) emitEndOnce("disconnected");
+        }
+      });
 
       // Auto-leave when the channel empties out (e.g. everyone hangs up but the
       // bot keeps sitting there). Recompute occupancy on every voice-state
@@ -444,14 +471,23 @@ export const createDiscordMeetingSource = (
       const subscription = connection.subscribe(player);
       player.play(resource);
 
+      // Playback ends with the audio; a player that never goes idle again
+      // must not hold speech (and everything queued behind it) forever.
+      const playbackMs = (stereo.byteLength / (48000 * 2 * 2)) * 1000;
+      let deadline: ReturnType<typeof setTimeout> | undefined;
       try {
         await new Promise<void>((resolve, reject) => {
           player.once(AudioPlayerStatus.Idle, () => resolve());
           player.once("error", (error) =>
             reject(error instanceof Error ? error : new Error(String(error))),
           );
+          deadline = setTimeout(
+            () => reject(new Error("discord speak: playback timed out")),
+            playbackMs + 10_000,
+          );
         });
       } finally {
+        clearTimeout(deadline);
         try {
           player.stop(true);
         } catch {
