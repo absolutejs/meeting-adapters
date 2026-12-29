@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Check Discord guild identity, reject unavailable chat and prevent late joins or chat after stop.",
+					"symbols": [
+						"createDiscordMeetingSource"
+					]
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.0.1-beta.22"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Ship offline meeting-discord diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
 				}

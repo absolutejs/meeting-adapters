@@ -71,7 +71,7 @@ export type DiscordMeetingSourceOptions = {
   /** Ready-state timeout (ms) when joining the channel. Default 30000. */
   readyTimeoutMs?: number;
   /** Leave (emit `end`) when no human remains in the channel for this long.
-   *  Default 30000. Set to 0 to disable and stay until explicitly stopped. */
+   *  Default 300000. Set to 0 to disable and stay until explicitly stopped. */
   leaveWhenAloneMs?: number;
 };
 
@@ -167,6 +167,10 @@ export const createDiscordMeetingSource = (
   let connection: VoiceConnection | null = null;
   let ownsClient = false;
   let ended = false;
+  let stopping = false;
+  const requireLive = () => {
+    if (ended || stopping) throw Error("Discord meeting has stopped");
+  };
   let emptyTimer: ReturnType<typeof setTimeout> | null = null;
   let voiceStateHandler:
     ((oldState: VoiceState, newState: VoiceState) => void) | null = null;
@@ -287,6 +291,7 @@ export const createDiscordMeetingSource = (
     },
     setLeaveWhenAloneMs,
     start: async () => {
+      requireLive();
       if (!options.client && !options.token) {
         throw new Error("token or client is required");
       }
@@ -307,13 +312,17 @@ export const createDiscordMeetingSource = (
       if (!options.client) {
         ownsClient = true;
         await client.login(options.token as string);
+        requireLive();
       }
 
       const channel = await client.channels.fetch(options.channelId);
+      requireLive();
       if (!channel || !channel.isVoiceBased()) {
         throw new Error("channelId is not a voice channel");
       }
 
+      if (channel.guild.id !== options.guildId)
+        throw Error("Voice channel belongs to a different guild");
       connection = joinVoiceChannel({
         adapterCreator: channel.guild.voiceAdapterCreator,
         channelId: options.channelId,
@@ -360,6 +369,7 @@ export const createDiscordMeetingSource = (
         options.readyTimeoutMs ?? 30000,
       );
 
+      requireLive();
       connection.receiver.speaking.on("start", onSpeakingStart);
       const joined = connection;
       joined.on(VoiceConnectionStatus.Disconnected, async () => {
@@ -436,6 +446,7 @@ export const createDiscordMeetingSource = (
       reconcileOccupancy();
     },
     speak: async (audio: SpeakAudio) => {
+      requireLive();
       if (!connection) {
         throw new Error("discord speak: not connected to a voice channel");
       }
@@ -497,15 +508,24 @@ export const createDiscordMeetingSource = (
       }
     },
     sendChat: async (text) => {
-      if (!client) {
+      requireLive();
+      if (!client || !connection) {
         throw new Error("discord sendChat: not connected (call start() first)");
       }
       const channel = await client.channels.fetch(options.channelId);
-      if (channel?.isTextBased() && "send" in channel) {
-        await channel.send(text);
+      requireLive();
+      if (
+        !channel?.isVoiceBased() ||
+        channel.guild.id !== options.guildId ||
+        !channel.isTextBased() ||
+        !("send" in channel)
+      ) {
+        throw Error("Discord voice channel chat unavailable");
       }
+      await channel.send(text);
     },
     stop: async (reason) => {
+      stopping = true;
       if (emptyTimer) {
         clearTimeout(emptyTimer);
         emptyTimer = null;
