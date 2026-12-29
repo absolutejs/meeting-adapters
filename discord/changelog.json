@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Review Discord channel selection, source factories, timing, playback and chat in Doctor.",
+					"symbols": [
+						"createDiscordMeetingSource"
+					]
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.0.1-beta.23"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Check Discord guild identity, reject unavailable chat and prevent late joins or chat after stop.",
 					"symbols": [
