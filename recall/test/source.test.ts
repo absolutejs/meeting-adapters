@@ -363,11 +363,17 @@ describe("output media", () => {
 
   test("creates the bot with the webpage as its camera and the chosen variant", async () => {
     const { bodies, source } = build({
-      outputMedia: { url: "https://app.example/voice/1", variant: "web_4_core" },
+      outputMedia: {
+        url: "https://app.example/voice/1",
+        variant: "web_4_core",
+      },
     });
     await source.start();
     expect(bodies[0]?.output_media).toEqual({
-      camera: { config: { url: "https://app.example/voice/1" }, kind: "webpage" },
+      camera: {
+        config: { url: "https://app.example/voice/1" },
+        kind: "webpage",
+      },
     });
     expect(bodies[0]?.variant).toEqual({
       google_meet: "web_4_core",
@@ -426,4 +432,92 @@ describe("the bot's own audio", () => {
     source.ingest(frame("Juniper (recording)", 1));
     expect(speakers).toEqual(["1"]);
   });
+});
+const localOptions = {
+  apiKey: "fixture",
+  meetingUrl: "https://meet.test/demo",
+  websocketUrl: "wss://app.test/stream",
+};
+test("inline Recall requests inherit cancellation and deadlines", async () => {
+  const abort = new AbortController();
+  abort.abort();
+  for (const opts of [{ signal: abort.signal }, { requestTimeoutMs: 1 }]) {
+    let aborted = false;
+    const source = createRecallMeetingSource({
+      ...localOptions,
+      ...opts,
+      fetchImpl: (async (_url, init) => {
+        await Bun.sleep(10);
+        aborted = !!init?.signal?.aborted;
+        return Response.json({ id: "bot" });
+      }) as typeof fetch,
+    });
+    await source.start();
+    expect(aborted).toBe(true);
+  }
+});
+test("stop retires a bot created after the stop request exactly once", async () => {
+  const gate = Promise.withResolvers<Response>();
+  const requests: string[] = [];
+  const source = createRecallMeetingSource({
+    ...localOptions,
+    fetchImpl: (async (url) => {
+      requests.push(String(url));
+      return String(url).endsWith("/bot/")
+        ? gate.promise
+        : Response.json({ id: "late" });
+    }) as typeof fetch,
+  });
+  const joining = source.start();
+  const stopped = Promise.all([source.stop(), source.stop()]);
+  gate.resolve(Response.json({ id: "late" }));
+  const [result] = await Promise.allSettled([joining, stopped]);
+  expect(requests.filter((x) => x.endsWith("/late/leave_call/"))).toHaveLength(
+    1,
+  );
+  expect(result.status).toBe("rejected");
+  await expect(source.sendChat!("late")).rejects.toThrow();
+});
+test("a stale status response cannot end a resumed socket", async () => {
+  const gate = Promise.withResolvers<Response>();
+  const pending = Promise.withResolvers<void>();
+  const source = createRecallMeetingSource({
+    ...localOptions,
+    botId: "bot",
+    reconnect: { backoffMs: 1 },
+    fetchImpl: (async () => {
+      pending.resolve();
+      return gate.promise;
+    }) as typeof fetch,
+  });
+  let ends = 0;
+  source.on("end", () => {
+    ends++;
+  });
+  await source.start();
+  source.notifySocketClosed();
+  await pending.promise;
+  source.notifySocketOpen();
+  gate.resolve(
+    Response.json({ id: "bot", status_changes: [{ code: "done" }] }),
+  );
+  await Bun.sleep(10);
+  expect(ends).toBe(0);
+});
+test("concurrent starts share one create and terminal events cancel queued speech", async () => {
+  const requests: string[] = [];
+  const source = createRecallMeetingSource({
+    ...localOptions,
+    enableSpeak: true,
+    fetchImpl: (async (url) => {
+      requests.push(String(url));
+      return Response.json({ id: "bot" });
+    }) as typeof fetch,
+  });
+  await Promise.all([source.start(), source.start()]);
+  const task = source.speak!({ format: "mp3", data: new Uint8Array(8) });
+  source.ingest({ event: "bot.done" });
+  await task;
+  await expect(source.sendChat!("late")).rejects.toThrow();
+  expect(requests).toHaveLength(1);
 });

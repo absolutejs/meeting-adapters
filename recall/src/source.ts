@@ -262,6 +262,8 @@ export const createRecallMeetingSource = (
       baseUrl: options.baseUrl,
       fetchImpl: options.fetchImpl,
       region: options.region,
+      requestTimeoutMs: options.requestTimeoutMs,
+      signal: options.signal,
     });
 
   const listeners: {
@@ -284,6 +286,7 @@ export const createRecallMeetingSource = (
 
   const seenParticipants = new Set<string>();
   let botId: string | null = null;
+  let starting: Promise<void> | undefined;
   let stopped = false;
   let ended = false;
   let stopPromise: Promise<void> | null = null;
@@ -320,6 +323,8 @@ export const createRecallMeetingSource = (
   const emitEndOnce = (reason: string) => {
     if (ended) return;
     ended = true;
+    speakGeneration++;
+    releasePlaybackWait?.();
     if (verifyTimer) {
       clearTimeout(verifyTimer);
       verifyTimer = null;
@@ -347,7 +352,9 @@ export const createRecallMeetingSource = (
     return /(done|fatal|call_ended|ended)/i.test(code);
   };
 
+  let verification = 0;
   const cancelVerify = () => {
+    verification++;
     if (verifyTimer) {
       clearTimeout(verifyTimer);
       verifyTimer = null;
@@ -363,12 +370,17 @@ export const createRecallMeetingSource = (
     const maxRetries = options.reconnect?.maxRetries ?? 5;
     const backoffMs = options.reconnect?.backoffMs ?? 2000;
     verifyAttempts = 0;
+    const epoch = ++verification;
+    const stale = () =>
+      epoch !== verification || stopped || ended || socketAlive;
     const tick = async () => {
+      if (stale()) return;
       verifyTimer = null;
       if (stopped || ended || socketAlive) return;
       verifyAttempts += 1;
       try {
         const bot = botId ? await client.getBot(botId) : null;
+        if (stale()) return;
         if (bot && isEndedBot(bot)) {
           emitEndOnce(
             `socket-closed:call-ended${typeof code === "number" ? `:${code}` : ""}`,
@@ -377,9 +389,10 @@ export const createRecallMeetingSource = (
           return;
         }
       } catch (error) {
+        if (stale()) return;
         emit("error", { error: error as Error });
       }
-      if (stopped || ended || socketAlive) return;
+      if (stale()) return;
       if (verifyAttempts >= maxRetries) {
         emitEndOnce(
           `socket-closed-unrecovered${typeof code === "number" ? `:${code}` : ""}`,
@@ -535,6 +548,81 @@ export const createRecallMeetingSource = (
     canSpeak: Boolean(options.enableSpeak),
   };
 
+  const join = async () => {
+    stopped = false;
+    botId = null;
+    seenParticipants.clear();
+    cancelVerify();
+    ended = false;
+    stopPromise = null;
+    if (options.botId) {
+      botId = options.botId;
+
+      return;
+    }
+    const recordingConfig: RecallRecordingConfig = {
+      audio_separate_raw: {},
+      ...options.recordingConfig,
+      realtime_endpoints: [
+        {
+          events: [
+            "audio_separate_raw.data",
+            "participant_events.join",
+            "participant_events.leave",
+            "participant_events.chat_message",
+          ],
+          type: "websocket",
+          url: options.websocketUrl,
+        },
+        ...(options.recordingConfig?.realtime_endpoints ?? []),
+      ],
+    };
+    const automaticAudioOutput: RecallAutomaticAudioOutput | undefined =
+      options.enableSpeak === true
+        ? {
+            in_call_recording: {
+              data: { b64_data: SILENT_MP3_B64, kind: "mp3" },
+            },
+          }
+        : options.enableSpeak === false || options.enableSpeak === undefined
+          ? undefined
+          : options.enableSpeak;
+    if (options.outputMedia && automaticAudioOutput)
+      throw new Error(
+        "recall: outputMedia and enableSpeak can't be combined — Recall makes output media and output audio mutually exclusive",
+      );
+    const variant = options.outputMedia?.variant;
+    const bot = await client.createBot({
+      bot_name: botName,
+      meeting_url: options.meetingUrl,
+      recording_config: recordingConfig,
+      ...(automaticAudioOutput
+        ? { automatic_audio_output: automaticAudioOutput }
+        : {}),
+      ...(options.outputMedia
+        ? {
+            output_media: {
+              camera: {
+                config: { url: options.outputMedia.url },
+                kind: "webpage",
+              },
+            },
+          }
+        : {}),
+      ...(variant
+        ? {
+            variant: {
+              google_meet: variant,
+              microsoft_teams: variant,
+              zoom: variant,
+            },
+          }
+        : {}),
+    });
+    botId = bot.id;
+    if (stopped || ended) throw Error("Recall meeting stopped while joining");
+  };
+
   return {
     get botId() {
       return botId;
@@ -557,7 +645,7 @@ export const createRecallMeetingSource = (
       };
     },
     speak: async (audio: SpeakAudio) => {
-      if (!botId) {
+      if (ended || stopped || !botId) {
         throw new Error(
           "recall speak: bot has not joined yet (call start() first)",
         );
@@ -587,6 +675,7 @@ export const createRecallMeetingSource = (
       const send = async () => {
         if (generation !== speakGeneration) return;
         await client.outputAudioMp3(activeBotId, encodeBase64(bytes));
+        if (generation !== speakGeneration) return;
         await waitEstimatedPlayback(estimateMp3DurationMs(bytes));
       };
       // Chain regardless of a predecessor's failure, but let each caller see
@@ -596,7 +685,7 @@ export const createRecallMeetingSource = (
       await turn;
     },
     sendChat: async (text) => {
-      if (!botId) {
+      if (ended || stopped || !botId) {
         throw new Error(
           "recall sendChat: bot has not joined yet (call start() first)",
         );
@@ -610,80 +699,22 @@ export const createRecallMeetingSource = (
       // No-op before the bot has joined.
       speakGeneration += 1;
       releasePlaybackWait?.();
-      if (!botId) {
+      if (ended || stopped || !botId) {
         return;
       }
       await client.stopOutputAudio(botId);
     },
     start: async () => {
-      stopped = false;
-      ended = false;
-      stopPromise = null;
-      if (options.botId) {
-        botId = options.botId;
-
-        return;
+      if (starting) return starting;
+      if (botId && !ended && !stopped) return;
+      if (stopPromise) await stopPromise;
+      if (starting) return starting;
+      starting = join();
+      try {
+        await starting;
+      } finally {
+        starting = undefined;
       }
-      const recordingConfig: RecallRecordingConfig = {
-        audio_separate_raw: {},
-        ...options.recordingConfig,
-        realtime_endpoints: [
-          {
-            events: [
-              "audio_separate_raw.data",
-              "participant_events.join",
-              "participant_events.leave",
-              "participant_events.chat_message",
-            ],
-            type: "websocket",
-            url: options.websocketUrl,
-          },
-          ...(options.recordingConfig?.realtime_endpoints ?? []),
-        ],
-      };
-      const automaticAudioOutput: RecallAutomaticAudioOutput | undefined =
-        options.enableSpeak === true
-          ? {
-              in_call_recording: {
-                data: { b64_data: SILENT_MP3_B64, kind: "mp3" },
-              },
-            }
-          : options.enableSpeak === false || options.enableSpeak === undefined
-            ? undefined
-            : options.enableSpeak;
-      if (options.outputMedia && automaticAudioOutput)
-        throw new Error(
-          "recall: outputMedia and enableSpeak can't be combined — Recall makes output media and output audio mutually exclusive",
-        );
-      const variant = options.outputMedia?.variant;
-      const bot = await client.createBot({
-        bot_name: botName,
-        meeting_url: options.meetingUrl,
-        recording_config: recordingConfig,
-        ...(automaticAudioOutput
-          ? { automatic_audio_output: automaticAudioOutput }
-          : {}),
-        ...(options.outputMedia
-          ? {
-              output_media: {
-                camera: {
-                  config: { url: options.outputMedia.url },
-                  kind: "webpage",
-                },
-              },
-            }
-          : {}),
-        ...(variant
-          ? {
-              variant: {
-                google_meet: variant,
-                microsoft_teams: variant,
-                zoom: variant,
-              },
-            }
-          : {}),
-      });
-      botId = bot.id;
     },
     stop: async (reason) => {
       if (stopPromise) return stopPromise;
@@ -693,10 +724,15 @@ export const createRecallMeetingSource = (
       // the decision and promise stable so concurrent/repeated stop calls never
       // race a second leave request. Unexpected failures from a valid leave
       // request still flow through the source's error event below.
-      const shouldLeave = botId !== null && !ended;
+      const shouldLeave = !ended;
+      const pendingJoin = starting;
+      speakGeneration++;
+      releasePlaybackWait?.();
       stopped = true;
       cancelVerify();
       stopPromise = (async () => {
+        // A bot created after stop was requested still needs to leave.
+        if (pendingJoin) await pendingJoin.catch(() => undefined);
         if (shouldLeave && botId) {
           try {
             await client.leaveBot(botId);
