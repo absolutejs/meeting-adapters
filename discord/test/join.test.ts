@@ -51,7 +51,7 @@ const { createDiscordMeetingSource } = await import("../src/source");
 const start = async (reconnectWithinMs = 50) => {
   const channel = {
     isVoiceBased: () => true,
-    guild: { voiceAdapterCreator: {} },
+    guild: { id: "guild", voiceAdapterCreator: {} },
     members: { filter: () => ({ size: 1 }) },
   };
   const client = {
@@ -114,4 +114,58 @@ test("a connection error reaches the meeting, not only the console", async () =>
   } finally {
     console.error = quiet;
   }
+});
+function fixture(guildId = "guild") {
+  const sent: string[] = [];
+  const channel = {
+    guild: { id: guildId, voiceAdapterCreator: {} },
+    isVoiceBased: () => true,
+    isTextBased: () => true,
+    send: async (text: string) => {
+      sent.push(text);
+    },
+  };
+  const channels = {
+    fetch: async () => channel,
+    cache: { get: () => undefined },
+  };
+  const client = { channels, on() {}, off() {} };
+  const source = createDiscordMeetingSource({
+    client: client as never,
+    guildId: "guild",
+    channelId: "voice",
+    leaveWhenAloneMs: 0,
+  });
+  return { channels, source, channel, sent };
+}
+test("refuse a channel from another guild", async () => {
+  const { source } = fixture("other");
+  await expect(source.start()).rejects.toThrow(/guild/);
+});
+test("stopping during channel fetch prevents a late join", async () => {
+  const { channels, source, channel } = fixture();
+  const gate = Promise.withResolvers<typeof channel>();
+  channels.fetch = () => gate.promise;
+  const before = connection;
+  const pending = source.start();
+  await source.stop();
+  gate.resolve(channel);
+  await expect(pending).rejects.toThrow();
+  expect(connection).toBe(before);
+});
+test("chat requires a writable channel and cannot outlive the meeting", async () => {
+  const { channels, source, channel, sent } = fixture();
+  await source.start();
+  await source.sendChat!("live");
+  channel.isTextBased = () => false;
+  await expect(source.sendChat!("unavailable")).rejects.toThrow();
+  channel.isTextBased = () => true;
+  const gate = Promise.withResolvers<typeof channel>();
+  channels.fetch = () => gate.promise;
+  const task = source.sendChat!("pending");
+  await source.stop();
+  gate.resolve(channel);
+  await expect(task).rejects.toThrow();
+  await expect(source.sendChat!("late")).rejects.toThrow();
+  expect(sent).toEqual(["live"]);
 });
