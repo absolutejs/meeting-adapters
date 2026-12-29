@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "fixed",
+					"summary": "Honor inline request deadlines and cancellation. Share bot starts, retire late joins once, cancel stale playback and ignore obsolete status responses.",
+					"symbols": [
+						"createRecallMeetingSource"
+					]
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.0.1-beta.19"
+		},
+		{
+			"changes": [
+				{
 					"kind": "added",
 					"summary": "Ship offline meeting-recall diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
 				}
