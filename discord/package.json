@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/meeting-discord",
-  "version": "0.0.1-beta.20",
+  "version": "0.0.1-beta.21",
   "description": "Discord voice source adapter for @absolutejs/meeting — a bot joins a Discord voice channel and streams per-participant audio (speakers known, no diarization needed) into the meeting core for live transcription + analysis",
   "repository": {
     "type": "git",
@@ -15,7 +15,8 @@
     "CHANGELOG.md",
     "README.md",
     "changelog.json",
-    "dist"
+    "dist",
+    "diagnostics.mjs"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -32,12 +33,15 @@
       "import": "./dist/manifest.js",
       "types": "./dist/manifest.d.ts"
     },
-    "./manifest.json": "./dist/manifest.json"
+    "./manifest.json": "./dist/manifest.json",
+    "./diagnostics": "./diagnostics.mjs"
   },
   "license": "Apache-2.0",
   "author": "Alex Kahn",
   "absolutejs": {
-    "manifestContract": 2
+    "manifestContract": 2,
+    "doctorContract": 1,
+    "doctorHostChecks": true
   },
   "scripts": {
     "build": "rm -rf dist && bun build ./src/index.ts ./src/compile.ts ./src/manifest.ts --outdir dist --root src --target bun --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/meeting --external '@absolutejs/meeting/*' --external @absolutejs/voice --external '@absolutejs/voice/*' --external @discordjs/voice --external '@discordjs/voice/*' --external typebox --external 'typebox/*' --external discord.js --external 'discord.js/*' --external prism-media --external 'prism-media/*' --external '@snazzah/*' && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",

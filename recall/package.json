@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/meeting-recall",
-  "version": "0.0.1-beta.17",
+  "version": "0.0.1-beta.18",
   "description": "Recall.ai source adapter for @absolutejs/meeting — Recall joins a Google Meet / Zoom / Teams call as a bot and streams per-participant audio into the meeting core for live transcription + analysis",
   "repository": {
     "type": "git",
@@ -15,7 +15,8 @@
     "CHANGELOG.md",
     "README.md",
     "changelog.json",
-    "dist"
+    "dist",
+    "diagnostics.mjs"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -28,12 +29,15 @@
       "import": "./dist/manifest.js",
       "types": "./dist/manifest.d.ts"
     },
-    "./manifest.json": "./dist/manifest.json"
+    "./manifest.json": "./dist/manifest.json",
+    "./diagnostics": "./diagnostics.mjs"
   },
   "license": "Apache-2.0",
   "author": "Alex Kahn",
   "absolutejs": {
-    "manifestContract": 2
+    "manifestContract": 2,
+    "doctorContract": 1,
+    "doctorHostChecks": true
   },
   "scripts": {
     "build": "rm -rf dist && bun build ./src/index.ts ./src/manifest.ts --outdir dist --root src --target bun --external @absolutejs/manifest --external '@absolutejs/manifest/*' --external @absolutejs/meeting --external '@absolutejs/meeting/*' --external @absolutejs/voice --external '@absolutejs/voice/*' --external typebox --external 'typebox/*' && tsc --emitDeclarationOnly --project tsconfig.json && absolute-manifest emit",

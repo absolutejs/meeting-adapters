@@ -5,6 +5,16 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Ship offline meeting-discord diagnostics through the ./diagnostics export for Doctor 0.147.0 and later."
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.0.1-beta.21"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "A dropped voice connection now gets reconnectWithinMs (new option, default 5000) to start reconnecting on its own before the meeting ends as 'disconnected'. Discord drops and restores the connection when it moves a call to another voice server, which used to end the meeting at once and count as a drop. Voice connection errors now reach the source's error event (and so @absolutejs/meeting/health) instead of only the console, and speak() gives up with 'playback timed out' if the player hasn't gone idle 10 seconds past the audio's length instead of waiting forever.",
 					"symbols": [
