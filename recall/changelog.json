@@ -5,6 +5,19 @@
 		{
 			"changes": [
 				{
+					"kind": "added",
+					"summary": "Check Recall API requests, bot lifecycle, realtime endpoints and output modes with Doctor.",
+					"symbols": [
+						"createRecallClient"
+					]
+				}
+			],
+			"date": "2026-12-29",
+			"version": "0.0.1-beta.20"
+		},
+		{
+			"changes": [
+				{
 					"kind": "fixed",
 					"summary": "Honor inline request deadlines and cancellation. Share bot starts, retire late joins once, cancel stale playback and ignore obsolete status responses.",
 					"symbols": [
